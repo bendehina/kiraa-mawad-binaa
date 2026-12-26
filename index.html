@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>مواعيد كراء مواد البناء</title>
+  <meta name="description" content="تطبيق خاص لتنظيم مواعيد كراء مواد البناء والكوفراج مع تتبّع الدفع والكميات ومنبه صوتي يوم إنتهاء الكراء." />
+  <meta name="theme-color" content="#d97706" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="كراء المواد" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+  <div class="container">
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <img src="./icons/icon-192.png" alt="شعار كراء مواد البناء" />
+        </div>
+        <div class="brand-text">
+          <h1 id="headerTitle" class="truncate">إدارة كراء مواد البناء</h1>
+          <div class="brand-meta">
+            <span id="liveDate">—</span>
+            <span id="liveClock" class="mono tabular-nums clock-pill" dir="ltr">00:00:00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="installAppBtn" type="button" onclick="handleInstallClick()" class="btn tint-primary hidden">
+          📲 تثبيت التطبيق
+        </button>
+
+        <button id="audioUnlockBtn" type="button" onclick="handleAudioToggle()" class="btn tint-muted" title="تفعيل أو اختبار صوت المنبه">
+          <span id="audioStatusIcon" aria-hidden="true">🔇</span>
+          <span id="audioStatusText">تفعيل الصوت</span>
+        </button>
+
+        <button id="addRentalBtn" type="button" onclick="openRentalModal()" class="btn btn-primary btn-primary-lg">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>تسجيل كراء جديد</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Alert Banner -->
+    <div id="alertBanner" class="banner tint-warning hidden">
+      <div class="banner-text">
+        <span style="font-size:18px;line-height:1" aria-hidden="true">⏰</span>
+        <div>
+          <p id="alertBannerTitle" class="banner-title"></p>
+          <p id="alertBannerSub" class="banner-sub"></p>
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" onclick="switchTab('urgent')" class="btn btn-secondary">عرض المواعيد</button>
+        <button type="button" onclick="ringFirstUrgent()" class="btn btn-primary">تشغيل المنبه</button>
+      </div>
+    </div>
+
+    <!-- Demo Notice -->
+    <div id="demoNotice" class="card demo-bar hidden">
+      <span>تظهر حالياً <strong>بيانات تجريبية</strong> لتوضيح شكل التطبيق. يمكنك حذفها والبدء بتسجيل زبائنك الحقيقيين.</span>
+      <button type="button" onclick="askClearDemo()" class="link-btn link-danger">مسح البيانات التجريبية</button>
+    </div>
+
+    <!-- KPI Grid -->
+    <section class="kpi-grid" aria-label="ملخص الحالة">
+      <button type="button" onclick="switchTab('urgent')" class="card kpi-card">
+        <div class="kpi-top">
+          <span>ينتهي اليوم</span>
+          <span class="dot dot-warning"></span>
+        </div>
+        <div id="kpiToday" class="kpi-value tabular-nums">0</div>
+      </button>
+
+      <button type="button" onclick="switchTab('urgent')" class="card kpi-card">
+        <div class="kpi-top">
+          <span>متأخر عن الموعد</span>
+          <span class="dot dot-error"></span>
+        </div>
+        <div id="kpiOverdue" class="kpi-value kpi-value-error tabular-nums">0</div>
+      </button>
+
+      <button type="button" onclick="switchTab('active')" class="card kpi-card">
+        <div class="kpi-top">
+          <span>كراء نشط حالياً</span>
+          <span class="dot dot-primary"></span>
+        </div>
+        <div id="kpiActive" class="kpi-value tabular-nums">0</div>
+      </button>
+
+      <button type="button" onclick="switchTab('unpaid')" class="card kpi-card">
+        <div class="kpi-top">
+          <span>مبالغ غير مدفوعة</span>
+          <span class="dot dot-success"></span>
+        </div>
+        <div class="kpi-value tabular-nums">
+          <span id="kpiUnpaidAmount">0</span><span id="kpiCurrency" class="kpi-currency">دج</span>
+        </div>
+        <div id="kpiUnpaidCount" class="kpi-sub">0 حجز</div>
+      </button>
+    </section>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist" aria-label="الأقسام">
+      <button type="button" role="tab" data-tab="active" onclick="switchTab('active')" class="tab-btn active">
+        النشطة <span id="tabCountActive" class="count tabular-nums">(0)</span>
+      </button>
+      <button type="button" role="tab" data-tab="urgent" onclick="switchTab('urgent')" class="tab-btn">
+        اليوم والمتأخر <span id="tabCountUrgent" class="count tabular-nums">(0)</span>
+      </button>
+      <button type="button" role="tab" data-tab="unpaid" onclick="switchTab('unpaid')" class="tab-btn">
+        غير مدفوع <span id="tabCountUnpaid" class="count tabular-nums">(0)</span>
+      </button>
+      <button type="button" role="tab" data-tab="inventory" onclick="switchTab('inventory')" class="tab-btn">
+        📦 جرد المواد <span id="tabCountInventory" class="count tabular-nums">(0)</span>
+      </button>
+      <button type="button" role="tab" data-tab="returned" onclick="switchTab('returned')" class="tab-btn">
+        تم الإرجاع <span id="tabCountReturned" class="count tabular-nums">(0)</span>
+      </button>
+      <button type="button" role="tab" data-tab="settings" onclick="switchTab('settings')" class="tab-btn tab-settings">
+        ⚙️ الإعدادات
+      </button>
+    </nav>
+
+    <!-- List View -->
+    <main id="listSection" class="section-stack">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+          </span>
+          <input id="searchInput" type="search" oninput="renderRentals()" placeholder="ابحث باسم الزبون، الهاتف، أو المادة (مثل: مادري، سرجوانات)..." class="input search-input" />
+        </div>
+        <select id="sortSelect" onchange="renderRentals()" aria-label="الترتيب حسب" class="select">
+          <option value="dueAsc">الأقرب إنتهاءً أولاً</option>
+          <option value="newest">الأحدث تسجيلاً</option>
+          <option value="unpaidFirst">غير المدفوع أولاً</option>
+          <option value="nameAsc">حسب اسم الزبون</option>
+        </select>
+      </div>
+
+      <div id="rentalsContainer" class="section-stack"></div>
+    </main>
+
+    <!-- Inventory View -->
+    <section id="inventorySection" class="section-stack hidden">
+      <div class="card inv-head">
+        <div>
+          <h2>جرد المواد المكراة حالياً</h2>
+          <p>إجمالي الكمية الخارجة عند الزبائن لكل مادة، ويمكنك تحديد مخزونك الكلي لحساب المتبقي في المحل.</p>
+        </div>
+        <form onsubmit="addCatalogMaterialFromInventory(event)" class="inv-add-form">
+          <input id="invNewMaterialInput" type="text" placeholder="اسم مادة جديدة..." class="input input-bg" />
+          <button type="submit" class="btn btn-primary">+ إضافة مادة</button>
+        </form>
+      </div>
+
+      <div id="inventoryGrid" class="grid-2"></div>
+    </section>
+
+    <!-- Settings View -->
+    <section id="settingsSection" class="section-stack hidden">
+      <div class="grid-2">
+        <!-- Alarm Settings -->
+        <div class="card settings-card">
+          <div>
+            <h2>إعدادات المنبه الصوتي</h2>
+            <p>اختر ساعة التنبيه الافتراضية ونغمة الجرس عند حلول يوم إنتهاء الكراء.</p>
+          </div>
+
+          <div class="field field-muted">
+            <label for="settingDefaultTime">ساعة التنبيه الافتراضية للمواعيد الجديدة</label>
+            <input id="settingDefaultTime" type="time" onchange="saveSettingsFromUI()" class="input input-bg mono tabular-nums" />
+          </div>
+
+          <div class="field field-muted">
+            <label for="settingTone">نغمة المنبه</label>
+            <select id="settingTone" onchange="saveSettingsFromUI()" class="select input-bg">
+              <option value="classic">🔔 جرس كلاسيكي رنّان</option>
+              <option value="digital">⏰ منبه رقمي متقطع</option>
+              <option value="chime">🎵 نغمة هادئة لطيفة</option>
+              <option value="siren">🚨 تنبيه قوي ومرتفع</option>
+            </select>
+          </div>
+
+          <div class="field field-muted">
+            <div class="row-between">
+              <label for="settingVolume">مستوى الصوت</label>
+              <span id="volumeReadout" class="mono tabular-nums text-xs">85%</span>
+            </div>
+            <input id="settingVolume" type="range" min="10" max="100" step="5" value="85" oninput="updateVolumeUI()" onchange="saveSettingsFromUI()" class="range-input" />
+          </div>
+
+          <label class="check-row">
+            <span>تكرار الرنين حتى الإيقاف يدوياً</span>
+            <input id="settingRepeat" type="checkbox" onchange="saveSettingsFromUI()" />
+          </label>
+
+          <div class="row-between">
+            <button type="button" onclick="testAlarmSound()" class="btn btn-primary flex-1">🔊 تجربة صوت المنبه</button>
+            <button type="button" onclick="stopSoundOnly()" class="btn btn-secondary">إيقاف</button>
+          </div>
+
+          <button type="button" onclick="requestBrowserNotifications()" class="btn tint-muted btn-block">
+            <span id="notifBtnLabel">تفعيل إشعارات المتصفح بجانب الصوت</span>
+          </button>
+
+          <div class="note-box tint-primary">
+            <p class="font-bold">ملاحظة مهمة حول المنبه:</p>
+            <p>يرن المنبه الصوتي تلقائياً طالما التطبيق مفتوح. ولضمان رنين هاتفك حتى عند إغلاق التطبيق تماماً، اضغط <strong>«📅 للتقويم»</strong> داخل أي بطاقة كراء لإضافته إلى منبه وتقويم الهاتف.</p>
+          </div>
+        </div>
+
+        <!-- Business, Install & Backup -->
+        <div class="card settings-card">
+          <div>
+            <h2>التطبيق والنشاط والنسخ الاحتياطي</h2>
+            <p>تُحفظ جميع بياناتك محلياً على جهازك ويعمل التطبيق بدون إنترنت بعد التثبيت.</p>
+          </div>
+
+          <div class="pwa-status-box">
+            <div class="row-between">
+              <strong>حالة التثبيت:</strong>
+              <span id="pwaStatusText" class="badge tint-muted">يعمل عبر المتصفح</span>
+            </div>
+            <div class="row-between">
+              <strong>العمل بدون إنترنت:</strong>
+              <span id="swStatusText" class="text-xs text-muted">جاري التجهيز...</span>
+            </div>
+            <button id="settingsInstallBtn" type="button" onclick="handleInstallClick()" class="btn btn-primary btn-block">
+              📲 تثبيت التطبيق على الشاشة الرئيسية
+            </button>
+          </div>
+
+          <div class="field field-muted">
+            <label for="settingBusinessName">اسم المحل / العنوان</label>
+            <input id="settingBusinessName" type="text" oninput="saveSettingsFromUI()" placeholder="مثال: محل النور لكراء مواد البناء" class="input input-bg" />
+          </div>
+
+          <div class="field field-muted">
+            <label for="settingCurrency">العملة</label>
+            <select id="settingCurrency" onchange="saveSettingsFromUI()" class="select input-bg">
+              <option value="دج">دينار جزائري (دج)</option>
+              <option value="د.م">درهم مغربي (د.م)</option>
+              <option value="د.ت">دينار تونسي (د.ت)</option>
+              <option value="ر.س">ريال سعودي (ر.س)</option>
+              <option value="ج.م">جنيه مصري (ج.م)</option>
+              <option value="€">يورو (€)</option>
+            </select>
+          </div>
+
+          <div class="divider section-stack" style="gap:8px">
+            <span class="text-xs text-muted font-bold">حفظ واستعادة البيانات</span>
+            <div class="form-grid-2" style="gap:8px">
+              <button type="button" onclick="exportJSON()" class="btn btn-secondary">💾 نسخة احتياطية (JSON)</button>
+              <button type="button" onclick="exportCSV()" class="btn btn-secondary">📊 جدول (Excel/CSV)</button>
+            </div>
+            <label class="btn tint-muted btn-block" style="cursor:pointer">
+              📂 استعادة من نسخة احتياطية (JSON)
+              <input id="importJsonInput" type="file" accept=".json,application/json" onchange="importJSON(event)" class="hidden" />
+            </label>
+          </div>
+
+          <div class="divider row-between">
+            <span id="storageStats" class="text-xs text-muted">0 سجل محفوظ</span>
+            <button type="button" onclick="askClearAll()" class="link-btn link-danger">مسح جميع السجلات</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Materials Catalog -->
+      <div class="card settings-card">
+        <div class="row-between">
+          <div>
+            <h2>إدارة قائمة المواد</h2>
+            <p>أضف مواد جديدة أو احذفها أو اضبط المخزون الكلي لكل مادة.</p>
+          </div>
+          <button type="button" onclick="resetDefaultCatalog()" class="link-btn link-primary">إرجاع القائمة الأساسية</button>
+        </div>
+
+        <form onsubmit="addCatalogMaterialFromSettings(event)" class="toolbar" style="flex-direction:row;flex-wrap:wrap">
+          <input id="setNewMaterialName" type="text" placeholder="اسم المادة (مثال: خلاطة إسمنت...)" class="input input-bg flex-1" style="min-width:160px" />
+          <input id="setNewMaterialStock" type="number" min="0" placeholder="المخزون (اختياري)" class="input input-bg tabular-nums" style="width:140px" />
+          <button type="submit" class="btn btn-primary">إضافة</button>
+        </form>
+
+        <div id="catalogSettingsList" class="grid-3"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Add / Edit Rental Modal -->
+  <div id="rentalModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="card modal-panel">
+      <div class="modal-head">
+        <h2 id="modalTitle">تسجيل كراء جديد</h2>
+        <button type="button" onclick="closeRentalModal()" class="icon-close" aria-label="إغلاق">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="rentalForm" onsubmit="submitRentalForm(event)" class="modal-body">
+        <input type="hidden" id="editId" />
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="fName">اسم الزبون <span class="req">*</span></label>
+            <input id="fName" type="text" required placeholder="مثال: كريم بن علي" class="input input-bg" />
+          </div>
+          <div class="field">
+            <label for="fPhone">رقم الهاتف <span class="req">*</span></label>
+            <input id="fPhone" type="tel" required dir="ltr" placeholder="0555 12 34 56" class="input input-bg mono tabular-nums" style="text-align:right" />
+          </div>
+        </div>
+
+        <!-- Multi-Material Quantity Picker -->
+        <div class="sub-box">
+          <div class="sub-box-head">
+            <div>
+              <span class="field-label">المواد وكمية كل واحدة <span class="req">*</span></span>
+              <div class="text-xs text-muted">حدد الكمية أمام كل مادة أخذها الزبون (اتركها 0 لما لم يأخذه)</div>
+            </div>
+            <button type="button" onclick="clearModalQuantities()" class="link-btn link-danger">تصفير الكميات</button>
+          </div>
+
+          <div id="selectedItemsSummary" class="chips-row hidden" style="padding-bottom:8px;border-bottom:1px solid var(--border-soft)"></div>
+          <div id="materialPickerGrid" class="picker-grid"></div>
+
+          <div class="row-between" style="padding-top:8px;border-top:1px solid var(--border-soft)">
+            <input id="quickCustomMaterial" type="text" placeholder="أضف مادة غير موجودة في القائمة..." onkeydown="if(event.key==='Enter'){event.preventDefault();addQuickCustomMaterial();}" class="input flex-1" style="padding:7px 10px;font-size:12.5px" />
+            <button type="button" onclick="addQuickCustomMaterial()" class="btn tint-primary">+ إضافة مادة</button>
+          </div>
+        </div>
+
+        <!-- Dates -->
+        <div class="section-stack" style="gap:8px">
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="fStartDate">تاريخ بداية الكراء <span class="req">*</span></label>
+              <input id="fStartDate" type="date" required class="input input-bg mono tabular-nums" />
+            </div>
+            <div class="field">
+              <label for="fEndDate">يوم إنتهاء مدة الكراء <span class="req">*</span></label>
+              <input id="fEndDate" type="date" required class="input input-bg mono tabular-nums" />
+            </div>
+          </div>
+          <div class="chips-row" style="align-items:center">
+            <span class="text-xs text-muted">مدة سريعة:</span>
+            <button type="button" onclick="setDurationDays(0)" class="chip-quick tint-muted">نفس اليوم</button>
+            <button type="button" onclick="setDurationDays(1)" class="chip-quick tint-muted">يوم واحد</button>
+            <button type="button" onclick="setDurationDays(3)" class="chip-quick tint-muted">3 أيام</button>
+            <button type="button" onclick="setDurationDays(7)" class="chip-quick tint-muted">أسبوع</button>
+            <button type="button" onclick="setDurationDays(15)" class="chip-quick tint-muted">15 يوماً</button>
+            <button type="button" onclick="setDurationDays(30)" class="chip-quick tint-muted">شهر</button>
+          </div>
+        </div>
+
+        <!-- Alarm -->
+        <div class="sub-box">
+          <div class="row-between">
+            <label for="fAlarmEnabled" class="check-row" style="justify-content:flex-start">
+              <input id="fAlarmEnabled" type="checkbox" checked onchange="toggleAlarmFieldState()" />
+              <span class="font-bold">⏰ تفعيل منبه صوتي يوم إنتهاء الكراء</span>
+            </label>
+            <button type="button" onclick="testAlarmSound()" class="link-btn link-primary">جرّب الصوت</button>
+          </div>
+          <div id="alarmTimeRow" class="alarm-time-row">
+            <label for="fAlarmTime" class="text-xs text-muted">ساعة التنبيه:</label>
+            <input id="fAlarmTime" type="time" value="08:00" class="input mono tabular-nums" />
+            <div class="chips-row">
+              <button type="button" onclick="setQuickAlarm('08:00')" class="chip-quick tint-muted">08:00</button>
+              <button type="button" onclick="setQuickAlarm('12:00')" class="chip-quick tint-muted">12:00</button>
+              <button type="button" onclick="setQuickAlarm('17:00')" class="chip-quick tint-muted">17:00</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Payment -->
+        <div class="section-stack" style="gap:10px">
+          <span class="field-label">حالة الدفع</span>
+          <div class="pay-grid">
+            <button type="button" data-pay="paid" onclick="selectPaymentStatus('paid')" class="pay-opt">✅ دفع كامل</button>
+            <button type="button" data-pay="partial" onclick="selectPaymentStatus('partial')" class="pay-opt">🌓 دفع جزئي</button>
+            <button type="button" data-pay="unpaid" onclick="selectPaymentStatus('unpaid')" class="pay-opt">⏳ مازال لم يدفع</button>
+          </div>
+          <input type="hidden" id="fPaymentStatus" value="unpaid" />
+
+          <div class="form-grid-2">
+            <div class="field field-muted">
+              <label for="fTotal">المبلغ الإجمالي (اختياري)</label>
+              <input id="fTotal" type="number" min="0" step="any" placeholder="مثال: 6500" class="input input-bg tabular-nums" />
+            </div>
+            <div id="paidAmountWrap" class="field field-muted">
+              <label for="fPaid">المبلغ المدفوع (العربون)</label>
+              <input id="fPaid" type="number" min="0" step="any" placeholder="مثال: 2000" class="input input-bg tabular-nums" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="fNotes">ملاحظات (اختياري)</label>
+          <textarea id="fNotes" rows="2" placeholder="عنوان الورشة، الضمان، رقم بطاقة التعريف..." class="textarea input-bg"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary btn-primary-lg flex-1">حفظ الموعد</button>
+          <button type="button" onclick="closeRentalModal()" class="btn btn-secondary btn-primary-lg">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Ringing Alarm Modal -->
+  <div id="ringModal" class="modal-backdrop modal-backdrop-alarm hidden" role="alertdialog" aria-modal="true" aria-labelledby="ringModalTitle">
+    <div class="card modal-md">
+      <div class="ring-wrap">
+        <div class="ring-pulse tint-warning"></div>
+        <div class="ring-circle tint-warning" aria-hidden="true">🔔</div>
+      </div>
+
+      <div>
+        <div class="text-xs font-bold" style="color:var(--warning)">انتهت مدة الكراء الآن!</div>
+        <h2 id="ringModalTitle" style="margin:4px 0 0;font-size:1.3rem;font-weight:800">—</h2>
+      </div>
+
+      <div id="ringModalItems" class="chips-row" style="justify-content:center"></div>
+
+      <div class="ring-info">
+        <div class="ring-info-row">
+          <span class="ring-info-label">رقم الهاتف</span>
+          <span id="ringModalPhone" dir="ltr" class="mono tabular-nums font-bold">—</span>
+        </div>
+        <div class="ring-info-row">
+          <span class="ring-info-label">حالة الدفع</span>
+          <span id="ringModalPay" class="badge">—</span>
+        </div>
+        <div class="ring-info-row">
+          <span class="ring-info-label">ساعة المنبه</span>
+          <span id="ringModalTime" dir="ltr" class="mono tabular-nums text-xs">—</span>
+        </div>
+      </div>
+
+      <div id="ringContactRow" class="chips-row" style="justify-content:center"></div>
+
+      <div class="section-stack" style="gap:8px">
+        <button type="button" onclick="stopActiveAlarm()" class="btn btn-primary btn-primary-lg btn-block">🔕 إيقاف المنبه</button>
+        <div class="form-grid-2" style="grid-template-columns:1fr 1fr;gap:8px">
+          <button type="button" onclick="snoozeActiveAlarm(10)" class="btn btn-secondary">⏰ تأجيل 10 دقائق</button>
+          <button type="button" onclick="markReturnedFromAlarm()" class="btn tint-success">✅ تم إرجاع المواد</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install Guide Modal (iPhone / Manual Browser Guide) -->
+  <div id="installGuideModal" class="modal-backdrop modal-backdrop-high hidden" role="dialog" aria-modal="true" aria-labelledby="installGuideTitle">
+    <div class="card modal-sm">
+      <div class="row-between">
+        <h3 id="installGuideTitle" style="margin:0;font-size:1.05rem;font-weight:800">📲 تثبيت التطبيق على جهازك</h3>
+        <button type="button" onclick="closeInstallGuide()" class="icon-close" aria-label="إغلاق">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="installGuideBody"></div>
+      <button type="button" onclick="closeInstallGuide()" class="btn btn-primary btn-block">فهمت</button>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirmModal" class="modal-backdrop modal-backdrop-high hidden" role="dialog" aria-modal="true">
+    <div class="card modal-sm">
+      <h3 id="confirmTitle" style="margin:0;font-size:1rem;font-weight:800">تأكيد</h3>
+      <p id="confirmText" style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.6"></p>
+      <div class="form-grid-2" style="grid-template-columns:1fr 1fr;gap:8px">
+        <button id="confirmYesBtn" type="button" class="btn btn-danger">نعم، متأكد</button>
+        <button type="button" onclick="closeConfirmModal()" class="btn btn-secondary">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
