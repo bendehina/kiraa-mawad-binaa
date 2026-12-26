@@ -36,6 +36,7 @@ let firedAlarms = {};
 let snoozedAlarms = [];
 let currentTab = 'active';
 let confirmCallback = null;
+let lastSavedRentalId = null;
 
 // Modal state
 let modalQuantities = {};
@@ -392,8 +393,13 @@ function loadData() {
 }
 
 function saveRentals() {
-  try { localStorage.setItem(STORE_RENTALS, JSON.stringify(rentals)); }
-  catch { showToast('تعذّر الحفظ في ذاكرة الجهاز'); }
+  try {
+    localStorage.setItem(STORE_RENTALS, JSON.stringify(rentals));
+    return true;
+  } catch {
+    showToast('تعذّر الحفظ في ذاكرة الجهاز');
+    return false;
+  }
 }
 
 function saveCatalog() {
@@ -750,8 +756,10 @@ function renderRentalCard(r) {
     ? `<button type="button" onclick="markPaid('${r.id}')" class="btn tint-success">✅ تأكيد الدفع</button>`
     : `<button type="button" onclick="markUnpaid('${r.id}')" class="btn tint-muted">غير مدفوع</button>`;
 
+  const highlightCls = r.id === lastSavedRentalId ? ' card-highlight' : '';
+
   return `
-    <article class="card rental-card">
+    <article class="card rental-card${highlightCls}" data-rental-id="${escapeHtml(r.id)}">
       <div class="rental-top">
         <div>
           <div class="rental-name-row">
@@ -1244,6 +1252,8 @@ function submitRentalForm(e) {
     return;
   }
 
+  let targetId = id;
+  let toastMsg = '';
   if (id) {
     const idx = rentals.findIndex(x => x.id === id);
     if (idx !== -1) {
@@ -1257,11 +1267,12 @@ function submitRentalForm(e) {
       };
       delete rentals[idx].material;
       delete rentals[idx].quantity;
-      showToast('تم تحديث بيانات الكراء ✓');
+      toastMsg = 'تم تحديث بيانات الكراء ✓';
     }
   } else {
+    targetId = 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     rentals.unshift({
-      id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: targetId,
       customerName, phone, items,
       startDate, endDate, alarmEnabled, alarmTime,
       paymentStatus, totalAmount, paidAmount, notes,
@@ -1269,12 +1280,39 @@ function submitRentalForm(e) {
       returnedAt: null,
       createdAt: new Date().toISOString()
     });
-    showToast(alarmEnabled ? `تم الحفظ وضبط المنبه ليوم ${endDate} الساعة ${alarmTime} ⏰` : 'تم حفظ الموعد بنجاح ✓');
+    toastMsg = alarmEnabled ? `تم الحفظ وضبط المنبه ليوم ${endDate} الساعة ${alarmTime} ⏰` : 'تم حفظ الموعد بنجاح ✓';
   }
 
-  saveRentals();
+  if (!saveRentals()) return;
+
+  lastSavedRentalId = targetId;
   closeRentalModal();
-  renderRentals();
+
+  // Always show newly added rentals immediately by clearing search and switching to Active tab
+  if (!id) {
+    const searchEl = document.getElementById('searchInput');
+    if (searchEl && searchEl.value) searchEl.value = '';
+    if (currentTab !== 'active') {
+      switchTab('active');
+    } else {
+      renderRentals();
+    }
+  } else {
+    renderRentals();
+  }
+
+  showToast(toastMsg);
+
+  // Scroll the saved card into view and clear highlight after animation
+  setTimeout(() => {
+    const cardEl = document.querySelector(`[data-rental-id="${targetId}"]`);
+    if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+      cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, 60);
+  setTimeout(() => {
+    if (lastSavedRentalId === targetId) lastSavedRentalId = null;
+  }, 2800);
 }
 
 // =========================================================================
