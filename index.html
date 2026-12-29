@@ -169,6 +169,12 @@
           <input id="invNewMaterialInput" type="text" placeholder="اسم مادة جديدة..." class="input input-bg" />
           <button type="submit" class="btn btn-primary">+ إضافة مادة</button>
         </form>
+        <div class="inv-actions">
+          <button type="button" onclick="copyInventoryText()" class="btn tint-primary">📋 نسخ الجرد كنص</button>
+          <button type="button" onclick="exportInventoryCSV()" class="btn btn-secondary">📊 جدول الجرد (CSV)</button>
+          <button type="button" onclick="exportInventoryJSON()" class="btn btn-secondary">💾 حفظ نسخة المواد (JSON)</button>
+          <button type="button" onclick="exportJSON()" class="btn tint-muted">🗄️ نسخة شاملة</button>
+        </div>
       </div>
 
       <div id="inventoryGrid" class="grid-2"></div>
@@ -291,7 +297,10 @@
             <h2>إدارة قائمة المواد</h2>
             <p>أضف مواد جديدة أو احذفها أو اضبط المخزون الكلي لكل مادة.</p>
           </div>
-          <button type="button" onclick="resetDefaultCatalog()" class="link-btn link-primary">إرجاع القائمة الأساسية</button>
+          <div class="actions-group">
+            <button type="button" onclick="copyInventoryText()" class="btn tint-primary">📋 نسخ القائمة والجرد</button>
+            <button type="button" onclick="resetDefaultCatalog()" class="link-btn link-primary">إرجاع القائمة الأساسية</button>
+          </div>
         </div>
 
         <form onsubmit="addCatalogMaterialFromSettings(event)" class="toolbar" style="flex-direction:row;flex-wrap:wrap">

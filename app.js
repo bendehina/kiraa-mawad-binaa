@@ -885,8 +885,7 @@ function renderRentals() {
 // =========================================================================
 // Inventory View
 // =========================================================================
-function renderInventory() {
-  const grid = document.getElementById('inventoryGrid');
+function buildInventoryEntries() {
   const active = rentals.filter(r => !r.returned);
   const statsMap = new Map();
 
@@ -900,11 +899,16 @@ function renderInventory() {
       }
       const entry = statsMap.get(it.name);
       entry.outQty += it.qty;
-      entry.holders.push({ id: r.id, customerName: r.customerName, qty: it.qty, endDate: r.endDate });
+      entry.holders.push({ id: r.id, customerName: r.customerName, phone: r.phone || '', qty: it.qty, endDate: r.endDate });
     });
   });
 
-  const entries = Array.from(statsMap.values());
+  return Array.from(statsMap.values());
+}
+
+function renderInventory() {
+  const grid = document.getElementById('inventoryGrid');
+  const entries = buildInventoryEntries();
   if (entries.length === 0) {
     grid.innerHTML = `<div class="card empty-state" style="grid-column:1/-1"><p class="empty-text">لا توجد مواد مسجلة في القائمة.</p></div>`;
     return;
@@ -1482,6 +1486,114 @@ function downloadICS(id) {
   showToast('تم تحميل ملف التذكير لتقويم ومنبه الهاتف 📅');
 }
 
+function fallbackCopyText(text) {
+  return new Promise((resolve, reject) => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    document.body.removeChild(ta);
+    if (ok) resolve();
+    else reject(new Error('copy_failed'));
+  });
+}
+
+function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+  }
+  return fallbackCopyText(text);
+}
+
+function copyInventoryText() {
+  const entries = buildInventoryEntries();
+  if (entries.length === 0) {
+    showToast('لا توجد مواد في القائمة للنسخ');
+    return;
+  }
+
+  const lines = [
+    `📦 جرد مواد الكراء — ${settings.businessName || 'إدارة كراء مواد البناء'}`,
+    `التاريخ: ${toLocalDateStr()}`,
+    '────────────────────'
+  ];
+
+  entries.forEach(entry => {
+    const hasStock = entry.totalStock != null && entry.totalStock > 0;
+    if (hasStock) {
+      const avail = entry.totalStock - entry.outQty;
+      const availText = avail >= 0 ? `المتبقي ${avail}` : `تجاوز بـ ${Math.abs(avail)}`;
+      lines.push(`• ${entry.name}: مُكرى ${entry.outQty} | الكلي ${entry.totalStock} | ${availText}`);
+    } else {
+      lines.push(`• ${entry.name}: مُكرى ${entry.outQty}${entry.outQty === 0 ? ' (متوفر بالكامل)' : ''}`);
+    }
+    if (entry.holders.length > 0) {
+      entry.holders.forEach(h => {
+        lines.push(`   - ${h.customerName} (× ${h.qty}) — يرجع ${h.endDate}`);
+      });
+    }
+  });
+
+  copyTextToClipboard(lines.join('\n'))
+    .then(() => showToast('تم نسخ قائمة المواد وجرد المخزون ✓'))
+    .catch(() => showToast('تعذّر النسخ تلقائياً، يمكنك استخدام تصدير الملف'));
+}
+
+function exportInventoryJSON() {
+  const entries = buildInventoryEntries();
+  const payload = {
+    type: 'inventory',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    businessName: settings.businessName || 'إدارة كراء مواد البناء',
+    materialsCatalog,
+    inventory: entries.map(e => ({
+      name: e.name,
+      totalStock: e.totalStock,
+      rentedOut: e.outQty,
+      available: e.totalStock != null && e.totalStock > 0 ? e.totalStock - e.outQty : null,
+      holders: e.holders
+    }))
+  };
+  downloadBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+    `kiraa-inventory-${toLocalDateStr()}.json`
+  );
+  showToast('تم حفظ نسخة قائمة المواد والجرد ✓');
+}
+
+function exportInventoryCSV() {
+  const entries = buildInventoryEntries();
+  const headers = ['المادة', 'المخزون الكلي', 'مُكرى حالياً', 'المتبقي في المحل', 'عدد الزبائن', 'الزبائن والكميات ومواعيد الإرجاع'];
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = entries.map(entry => {
+    const hasStock = entry.totalStock != null && entry.totalStock > 0;
+    const avail = hasStock ? entry.totalStock - entry.outQty : '';
+    const holdersText = entry.holders
+      .map(h => `${h.customerName} × ${h.qty} (${h.endDate})`)
+      .join(' | ');
+    return [
+      entry.name,
+      hasStock ? entry.totalStock : '',
+      entry.outQty,
+      avail,
+      entry.holders.length,
+      holdersText
+    ].map(esc).join(',');
+  });
+
+  const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\r\n');
+  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `kiraa-inventory-${toLocalDateStr()}.csv`);
+  showToast('تم تصدير جدول الجرد (CSV) ✓');
+}
+
 function exportJSON() {
   const payload = { version: 2, exportedAt: new Date().toISOString(), settings, materialsCatalog, rentals };
   downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `kiraa-backup-${toLocalDateStr()}.json`);
@@ -1512,6 +1624,14 @@ function exportCSV() {
   showToast('تم تصدير جدول Excel/CSV ✓');
 }
 
+function normalizeCatalogItems(list) {
+  return list
+    .filter(it => it && (typeof it === 'string' || it.name))
+    .map(it => typeof it === 'string'
+      ? { name: it, totalStock: null }
+      : { name: String(it.name), totalStock: it.totalStock == null || it.totalStock === '' ? null : Number(it.totalStock) });
+}
+
 function importJSON(event) {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -1519,18 +1639,27 @@ function importJSON(event) {
   reader.onload = () => {
     try {
       const parsed = JSON.parse(String(reader.result));
-      if (!Array.isArray(parsed.rentals)) throw new Error('Invalid format');
-      rentals = parsed.rentals;
-      if (parsed.settings) settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
-      if (Array.isArray(parsed.materialsCatalog) && parsed.materialsCatalog.length > 0) {
-        materialsCatalog = parsed.materialsCatalog;
+      const hasRentals = Array.isArray(parsed.rentals);
+      const hasCatalog = Array.isArray(parsed.materialsCatalog) && parsed.materialsCatalog.length > 0;
+      if (!hasRentals && !hasCatalog) throw new Error('Invalid format');
+
+      if (hasCatalog) {
+        materialsCatalog = normalizeCatalogItems(parsed.materialsCatalog);
         saveCatalog();
       }
-      saveRentals();
-      saveSettings();
-      populateSettingsUI();
-      renderRentals();
-      showToast(`تمت استعادة ${rentals.length} سجل بنجاح ✓`);
+      if (hasRentals) {
+        rentals = parsed.rentals;
+        if (parsed.settings) settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+        saveRentals();
+        saveSettings();
+        populateSettingsUI();
+        renderRentals();
+        showToast(`تمت استعادة ${rentals.length} سجل بنجاح ✓`);
+      } else {
+        populateSettingsUI();
+        renderRentals();
+        showToast(`تمت استعادة ${materialsCatalog.length} مادة في القائمة ✓`);
+      }
     } catch {
       showToast('ملف النسخة الاحتياطية غير صالح');
     }
